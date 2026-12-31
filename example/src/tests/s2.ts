@@ -1,5 +1,10 @@
 import { del, get, set, ACCESSIBILITY } from '@op-engineering/op-s2';
 import { describe, expect, it } from '@op-engineering/op-test';
+import { Platform } from 'react-native';
+
+// PRODUCT_BUNDLE_IDENTIFIER of the example app, which op-s2 uses as the
+// default keychain service on iOS.
+const EXAMPLE_BUNDLE_ID = 'com.op.s2';
 
 // Toggle to `true` when running on a simulator/emulator (where biometrics are
 // not enrolled and the prompt short-circuits with "Biometrics not available").
@@ -187,6 +192,185 @@ describe('accessibility option (iOS)', () => {
     del({ key });
   });
 });
+
+describe('service / accessGroup validation', () => {
+  it('rejects a non-string service or accessGroup', () => {
+    const key = 'key_service_invalid';
+
+    const { error: serviceError } = set({
+      key,
+      value: 'myValue',
+      // @ts-ignore
+      service: 123,
+    });
+    expect(serviceError).toEqual('service property is not a string');
+
+    const { error: groupError } = set({
+      key,
+      value: 'myValue',
+      // @ts-ignore
+      accessGroup: 123,
+    });
+    expect(groupError).toEqual('accessGroup property is not a string');
+
+    // @ts-ignore
+    expect(get({ key, service: 123 }).error).toEqual(
+      'service property is not a string'
+    );
+    // @ts-ignore
+    expect(del({ key, accessGroup: 123 }).error).toEqual(
+      'accessGroup property is not a string'
+    );
+
+    expect(get({ key }).error).toEqual('[op-s2] Item not found');
+  });
+
+  it('returns the same params errors from set, get and del', () => {
+    const key = 'key_params_invalid';
+    const cases: [object, string][] = [
+      [{}, 'Key property is missing'],
+      [{ key: 123 }, 'Key property is not a string'],
+      [
+        { key, withBiometrics: 'yes' },
+        'withBiometrics property is not a boolean',
+      ],
+    ];
+    for (const [params, expected] of cases) {
+      // @ts-ignore
+      expect(set({ value: 'myValue', ...params }).error).toEqual(expected);
+      // @ts-ignore
+      expect(get(params).error).toEqual(expected);
+      // @ts-ignore
+      expect(del(params).error).toEqual(expected);
+    }
+
+    // @ts-ignore
+    expect(set({ key }).error).toEqual('Value property is missing');
+    // @ts-ignore
+    expect(del('key').error).toEqual('Params is not an object');
+    // @ts-ignore
+    expect(del().error).toEqual('Params object is missing');
+  });
+
+  it('returns an object without error from a valid del', () => {
+    const key = 'key_del_result';
+
+    set({ key, value: 'myValue' });
+    const { error } = del({ key });
+    expect(error).toBe(undefined);
+    expect(get({ key }).error).toEqual('[op-s2] Item not found');
+  });
+});
+
+if (Platform.OS === 'ios') {
+  describe('service / accessGroup options (iOS)', () => {
+    it('set/get with a custom service', () => {
+      const key = 'key_service';
+
+      const { error: setError } = set({
+        key,
+        value: 'myServiceValue',
+        service: 'svcA',
+      });
+      expect(setError).toBe(undefined);
+
+      const { value, error } = get({ key, service: 'svcA' });
+      expect(error).toBe(undefined);
+      expect(value).toEqual('myServiceValue');
+
+      del({ key, service: 'svcA' });
+    });
+
+    it('items in different services do not collide', () => {
+      const key = 'key_service_isolation';
+
+      set({ key, value: 'valueA', service: 'svcA' });
+      set({ key, value: 'valueB', service: 'svcB' });
+
+      expect(get({ key, service: 'svcA' }).value).toEqual('valueA');
+      expect(get({ key, service: 'svcB' }).value).toEqual('valueB');
+
+      const { value, error } = get({ key });
+      expect(value).toBe(undefined);
+      expect(error).toEqual('[op-s2] Item not found');
+
+      del({ key, service: 'svcA' });
+      expect(get({ key, service: 'svcA' }).error).toEqual(
+        '[op-s2] Item not found'
+      );
+      expect(get({ key, service: 'svcB' }).value).toEqual('valueB');
+
+      del({ key, service: 'svcB' });
+    });
+
+    it('defaults the service to the bundle identifier', () => {
+      const key = 'key_service_default';
+
+      set({ key, value: 'myDefaultValue' });
+
+      const { value, error } = get({ key, service: EXAMPLE_BUNDLE_ID });
+      expect(error).toBe(undefined);
+      expect(value).toEqual('myDefaultValue');
+
+      del({ key, service: EXAMPLE_BUNDLE_ID });
+      expect(get({ key }).error).toEqual('[op-s2] Item not found');
+    });
+
+    it('treats empty service and accessGroup as unset', () => {
+      const key = 'key_service_empty';
+
+      const { error: setError } = set({
+        key,
+        value: 'myEmptyScopeValue',
+        service: '',
+        accessGroup: '',
+      });
+      expect(setError).toBe(undefined);
+
+      const { value, error } = get({ key });
+      expect(error).toBe(undefined);
+      expect(value).toEqual('myEmptyScopeValue');
+
+      del({ key, service: '', accessGroup: '' });
+      expect(get({ key }).error).toEqual('[op-s2] Item not found');
+    });
+
+    it('fails with an access group the app is not entitled to', () => {
+      const key = 'key_access_group_unentitled';
+
+      const { error } = set({
+        key,
+        value: 'myValue',
+        accessGroup: 'group.op.s2.not-entitled',
+      });
+      expect(error).toEqual('[op-s2] Missing entitlement');
+
+      // Clean up in case the write unexpectedly succeeded on this setup.
+      del({ key, accessGroup: 'group.op.s2.not-entitled' });
+    });
+  });
+} else {
+  describe('service / accessGroup options (Android)', () => {
+    it('ignores service and accessGroup', () => {
+      const key = 'key_service_android';
+
+      const { error: setError } = set({
+        key,
+        value: 'myAndroidValue',
+        service: 'svcA',
+        accessGroup: 'group.op.s2.not-entitled',
+      });
+      expect(setError).toBe(undefined);
+
+      const { value, error } = get({ key });
+      expect(error).toBe(undefined);
+      expect(value).toEqual('myAndroidValue');
+
+      del({ key, service: 'svcB' });
+      expect(get({ key }).error).toEqual('[op-s2] Item not found');
+    });
+  });
+}
 
 if (RUN_BIOMETRIC_TESTS) {
   describe('biometricPrompt options', () => {
