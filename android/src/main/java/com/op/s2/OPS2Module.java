@@ -1,17 +1,15 @@
 package com.op.s2;
 
 import android.util.Log;
-import androidx.annotation.NonNull;
 import com.facebook.react.bridge.ReactApplicationContext;
-import com.facebook.react.bridge.ReactContextBaseJavaModule;
-import com.facebook.react.bridge.ReactMethod;
-import com.facebook.react.module.annotations.ReactModule;
 
-@ReactModule(name = OPS2Module.NAME)
-public class OPS2Module extends ReactContextBaseJavaModule {
-  public static final String NAME = "OPS2";
+// A TurboModule (it extends the codegen'd NativeOPS2Spec, and OPS2Package
+// declares it as one) rather than a legacy native module, so React Native still
+// creates it once its legacy module interop is removed.
+public class OPS2Module extends NativeOPS2Spec {
+  public static final String NAME = NativeOPS2Spec.NAME;
 
-  private OPS2Bridge bridge;
+  private final OPS2Bridge bridge;
 
   public OPS2Module(ReactApplicationContext reactContext) {
     super(reactContext);
@@ -19,12 +17,6 @@ public class OPS2Module extends ReactContextBaseJavaModule {
   }
 
   @Override
-  @NonNull
-  public String getName() {
-    return NAME;
-  }
-
-  @ReactMethod(isBlockingSynchronousMethod = true)
   public boolean install() {
     try {
       System.loadLibrary("op-s2");

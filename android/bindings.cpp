@@ -6,10 +6,6 @@
 namespace ops2 {
 namespace jsi = facebook::jsi;
 
-std::function<void(const char *, const char *, bool, BiometricPromptOptions)> _set;
-std::function<std::string(const char *, bool, BiometricPromptOptions)> _get;
-std::function<void(const char *, bool, BiometricPromptOptions)> _del;
-
 static BiometricPromptOptions extractBiometricPromptOptions(jsi::Runtime &rt, const jsi::Object &params) {
   BiometricPromptOptions options;
   options.title = "Please authenticate";
@@ -58,10 +54,9 @@ void install(
     std::function<std::string(const char *, bool, BiometricPromptOptions)> getFn,
     std::function<void(const char *, bool, BiometricPromptOptions)> delFn) {
 
-  _set = setFn;
-  _get = getFn;
-  _del = delFn;
-
+  // The host functions below capture setFn/getFn/delFn by value, so each JS
+  // runtime keeps its own. They must not live in globals: on reload a new
+  // runtime can install while the previous one is still running on its thread.
   auto set = HOSTFN("set", 1) {
     auto res = jsi::Object(rt);
 
@@ -104,7 +99,7 @@ void install(
     BiometricPromptOptions promptOptions = extractBiometricPromptOptions(rt, params);
 
     try {
-      _set(key.c_str(), val.c_str(), withBiometrics, promptOptions);
+      setFn(key.c_str(), val.c_str(), withBiometrics, promptOptions);
     } catch (std::exception &e) {
       auto errorStr = jsi::String::createFromUtf8(
           rt,
@@ -143,7 +138,7 @@ void install(
     auto res = jsi::Object(rt);
 
     try {
-      auto val = _get(key.c_str(), withBiometrics, promptOptions);
+      auto val = getFn(key.c_str(), withBiometrics, promptOptions);
       if (val.empty()) {
         res.setProperty(rt, "error", "[op-s2] Item not found");
       } else {
@@ -185,7 +180,7 @@ void install(
 
     BiometricPromptOptions promptOptions = extractBiometricPromptOptions(rt, params);
 
-    _del(key.c_str(), withBiometrics, promptOptions);
+    delFn(key.c_str(), withBiometrics, promptOptions);
 
     return {};
   });

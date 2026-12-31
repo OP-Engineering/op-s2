@@ -3,23 +3,46 @@
 #import <React/RCTBundleURLProvider.h>
 #import <ReactAppDependencyProvider/RCTAppDependencyProvider.h>
 
-@implementation AppDelegate
+@implementation AppDelegate {
+  // The factory only keeps a weak reference to its delegate
+  ReactNativeDelegate *_reactNativeDelegate;
+}
 
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-  self.moduleName = @"OpSecureStorageExample";
-  // You can add your custom initial props in the dictionary below.
-  // They will be passed down to the ViewController used by React Native.
-  self.initialProps = @{};
-  self.dependencyProvider = [RCTAppDependencyProvider new];
+  _reactNativeDelegate = [ReactNativeDelegate new];
+  _reactNativeDelegate.dependencyProvider = [RCTAppDependencyProvider new];
+  _reactNativeFactory =
+      [[RCTReactNativeFactory alloc] initWithDelegate:_reactNativeDelegate];
 
-  return [super application:application
-      didFinishLaunchingWithOptions:launchOptions];
+  return YES;
 }
 
-- (NSURL *)sourceURLForBridge:(RCTBridge *)bridge {
-  return [self bundleURL];
+@end
+
+@implementation SceneDelegate
+
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)connectionOptions {
+  if (![scene isKindOfClass:[UIWindowScene class]]) {
+    return;
+  }
+
+  AppDelegate *appDelegate =
+      (AppDelegate *)UIApplication.sharedApplication.delegate;
+  self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+  appDelegate.window = self.window;
+
+  [appDelegate.reactNativeFactory
+      startReactNativeWithModuleName:@"OpSecureStorageExample"
+                            inWindow:self.window
+                   connectionOptions:connectionOptions];
 }
+
+@end
+
+@implementation ReactNativeDelegate
 
 - (NSURL *)bundleURL {
 #if DEBUG

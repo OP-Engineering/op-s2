@@ -1,24 +1,16 @@
-import { NativeModules } from 'react-native';
+import NativeOPS2 from './NativeOPS2';
 
 declare global {
   var __OPS2Proxy: OPS2 | undefined;
 }
 
 if (globalThis.__OPS2Proxy == null) {
-  const OPS2 = NativeModules.OPS2;
-
-  if (OPS2 == null) {
+  if (NativeOPS2 == null) {
     throw new Error('Base module not found. Maybe try rebuilding the app.');
   }
 
-  if (OPS2.install == null) {
-    throw new Error(
-      'Failed to install op-s2: React Native is not running on-device.'
-    );
-  }
-
   // Call the synchronous blocking install() function
-  const result = OPS2.install();
+  const result = NativeOPS2.install();
   if (result !== true) {
     throw new Error(
       `Failed to install op-s2: The native module could not be installed! Looks like something went wrong when installing JSI bindings: ${result}`

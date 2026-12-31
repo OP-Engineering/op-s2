@@ -5,6 +5,7 @@
 #include <iostream>
 #include <jni.h>
 #include <jsi/jsi.h>
+#include <memory>
 #include <mutex>
 #include <typeinfo>
 
@@ -13,8 +14,6 @@ namespace react = facebook::react;
 namespace jsi = facebook::jsi;
 
 JavaVM *java_vm;
-jclass java_class;
-jobject java_object;
 
 /**
  * A simple callback function that allows us to detach current JNI Environment
@@ -115,10 +114,10 @@ buildBiometricPromptOptions(JNIEnv *env,
                         (jboolean)options.allowBiometricWeak);
 }
 
-void set(const char *key, const char *value, bool withBiometrics,
+void set(jobject java_object, const char *key, const char *value, bool withBiometrics,
          ops2::BiometricPromptOptions options) {
   JNIEnv *jniEnv = GetJniEnv();
-  java_class = jniEnv->GetObjectClass(java_object);
+  jclass java_class = jniEnv->GetObjectClass(java_object);
   jmethodID mid =
       jniEnv->GetMethodID(java_class, "setItem",
                           "(Ljava/lang/String;Ljava/lang/String;ZLcom/op/s2/"
@@ -142,10 +141,10 @@ void set(const char *key, const char *value, bool withBiometrics,
   }
 }
 
-std::string get(const char *key, bool withBiometrics,
+std::string get(jobject java_object, const char *key, bool withBiometrics,
                 ops2::BiometricPromptOptions options) {
   JNIEnv *jniEnv = GetJniEnv();
-  java_class = jniEnv->GetObjectClass(java_object);
+  jclass java_class = jniEnv->GetObjectClass(java_object);
   jmethodID mid =
       jniEnv->GetMethodID(java_class, "getItem",
                           "(Ljava/lang/String;ZLcom/op/s2/"
@@ -177,10 +176,10 @@ std::string get(const char *key, bool withBiometrics,
   return str;
 }
 
-void del(const char *key, bool withBiometrics,
+void del(jobject java_object, const char *key, bool withBiometrics,
          ops2::BiometricPromptOptions options) {
   JNIEnv *jniEnv = GetJniEnv();
-  java_class = jniEnv->GetObjectClass(java_object);
+  jclass java_class = jniEnv->GetObjectClass(java_object);
   jmethodID mid = jniEnv->GetMethodID(
       java_class, "deleteItem",
       "(Ljava/lang/String;ZLcom/op/s2/BiometricPromptOptions;)V");
@@ -198,7 +197,27 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *jvm, void *reserved) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_op_s2_OPS2Bridge_initialize(JNIEnv *env, jobject thiz, jlong jsi_ptr) {
   auto rt = reinterpret_cast<jsi::Runtime *>(jsi_ptr);
-  java_object = env->NewGlobalRef(thiz);
 
-  ops2::install(*rt, &set, &get, &del);
+  // One bridge reference per JS runtime, shared by its three host functions and
+  // released with them. A process-wide reference would be reassigned on reload
+  // while the previous runtime may still be using it, and would leak the old
+  // bridge along with its React context.
+  std::shared_ptr<_jobject> bridge(
+      env->NewGlobalRef(thiz),
+      [](jobject ref) { GetJniEnv()->DeleteGlobalRef(ref); });
+
+  ops2::install(
+      *rt,
+      [bridge](const char *key, const char *value, bool withBiometrics,
+               ops2::BiometricPromptOptions options) {
+        set(bridge.get(), key, value, withBiometrics, options);
+      },
+      [bridge](const char *key, bool withBiometrics,
+               ops2::BiometricPromptOptions options) {
+        return get(bridge.get(), key, withBiometrics, options);
+      },
+      [bridge](const char *key, bool withBiometrics,
+               ops2::BiometricPromptOptions options) {
+        del(bridge.get(), key, withBiometrics, options);
+      });
 }
