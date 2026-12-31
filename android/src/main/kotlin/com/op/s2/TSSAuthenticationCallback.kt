@@ -8,6 +8,12 @@ class TSSAuthenticationCallback(val mutex: Semaphore): BiometricPrompt.Authentic
     var isAuthenticated = false
     var errorStr: String = ""
 
+    // Ends the wait when the prompt could not be shown at all
+    fun fail(message: String) {
+        errorStr = message
+        mutex.release()
+    }
+
     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
         Log.e("BLAH", "authentication error $errString")
         errorStr = errString.toString();

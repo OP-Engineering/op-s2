@@ -237,19 +237,6 @@ std::string _delete(const std::string &key, const ItemScope &scope, bool withBio
   return "";
 }
 
-// Thread-safe dispatch for Keychain APIs that present authentication UI
-static OSStatus performCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
-  if ([NSThread isMainThread]) {
-    return SecItemCopyMatching(query, result);
-  }
-
-  __block OSStatus status;
-  dispatch_sync(dispatch_get_main_queue(), ^{
-    status = SecItemCopyMatching(query, result);
-  });
-  return status;
-}
-
 std::string getSecurityErrorMessage(OSStatus status) {
   switch (status) {
     case noErr:
@@ -403,8 +390,11 @@ void install(jsi::Runtime &rt, std::shared_ptr<react::CallInvoker> jsCallInvoker
     }
 
     CFDataRef dataResult = nil;
-    // Execute copy matching on the Main Thread to ensure proper UI rendering for Face ID
-    OSStatus status = performCopyMatching((__bridge CFDictionaryRef)dict, (CFTypeRef *)&dataResult);
+    // Runs on the calling (JS) thread. It blocks until any Face ID / passcode
+    // prompt is answered, and the system draws that prompt outside the app, so
+    // it must not hop to the main thread: that would freeze the UI, and
+    // deadlock if the main thread is itself waiting on the JS thread.
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)dict, (CFTypeRef *)&dataResult);
 
     if (status == noErr) {
       NSData *result = (__bridge_transfer NSData *)dataResult;

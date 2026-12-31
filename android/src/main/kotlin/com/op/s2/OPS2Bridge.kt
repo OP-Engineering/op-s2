@@ -1,6 +1,6 @@
 package com.op.s2
 
-import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.FragmentActivity
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContext
 import androidx.biometric.BiometricManager
@@ -29,7 +29,11 @@ class OPS2Bridge(reactContext: ReactApplicationContext) {
   }
 
   private fun runBiometricPrompt(options: BiometricPromptOptions): TSSAuthenticationCallback {
-    val activity = this.context.currentActivity
+    // The prompt is attached to an activity, and this thread blocks below until
+    // the prompt reports a result. Fail whenever it can't be shown, because
+    // then no result would ever come.
+    val activity = this.context.currentActivity as? FragmentActivity
+      ?: throw Exception("Cannot show the biometric prompt: there is no current FragmentActivity")
     val executor: Executor = ContextCompat.getMainExecutor(this.context)
 
     val authenticators = buildAuthenticators(options)
@@ -56,9 +60,18 @@ class OPS2Bridge(reactContext: ReactApplicationContext) {
     val mutex = Semaphore(0)
     val authenticationCallback = TSSAuthenticationCallback(mutex)
 
-    activity?.runOnUiThread {
-      val biometricPrompt = BiometricPrompt(activity as AppCompatActivity, executor, authenticationCallback)
-      biometricPrompt.authenticate(promptInfo)
+    activity.runOnUiThread {
+      try {
+        // authenticate() returns without calling back in these states
+        if (activity.isFinishing || activity.isDestroyed || activity.supportFragmentManager.isStateSaved) {
+          authenticationCallback.fail("Cannot show the biometric prompt: the app is not in the foreground")
+        } else {
+          BiometricPrompt(activity, executor, authenticationCallback).authenticate(promptInfo)
+        }
+      } catch (e: Exception) {
+        Log.e("OPS2", "Could not show the biometric prompt", e)
+        authenticationCallback.fail("Cannot show the biometric prompt: ${e.message}")
+      }
     }
 
     try {
